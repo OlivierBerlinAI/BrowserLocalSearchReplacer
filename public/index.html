@@ -19,12 +19,20 @@
     <symbol id="mdi-help-circle-outline" viewBox="0 0 24 24"><path d="M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z"/></symbol>
     <symbol id="mdi-pencil-outline" viewBox="0 0 24 24"><path d="M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z"/></symbol>
     <symbol id="mdi-delete-outline" viewBox="0 0 24 24"><path d="M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19M8,9H16V19H8V9M15.5,4L14.5,3H9.5L8.5,4H5V6H19V4H15.5Z"/></symbol>
+    <symbol id="mdi-menu" viewBox="0 0 24 24"><path d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z"/></symbol>
     <symbol id="mdi-close" viewBox="0 0 24 24"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></symbol>
   </svg>
-  <aside class="sidebar">
+  <!-- Small screens only: the sidebar becomes a drawer opened from this bar. -->
+  <header class="topbar">
+    <button id="btn-nav" class="topbar-btn" aria-label="Workspaces, export, import" aria-expanded="false" aria-controls="sidebar"><svg class="icon"><use href="#mdi-menu"/></svg></button>
+    <span id="topbar-title" class="topbar-title"></span>
+  </header>
+  <div id="nav-backdrop" class="nav-backdrop"></div>
+  <aside id="sidebar" class="sidebar">
     <div class="sidebar-header">
       <h1>Workspaces</h1>
       <button id="btn-add-workspace" class="btn btn-primary" title="New workspace">+ New</button>
+      <button id="btn-nav-close" class="topbar-btn nav-close" aria-label="Close menu"><svg class="icon"><use href="#mdi-close"/></svg></button>
     </div>
     <ul id="workspace-list" class="workspace-list"></ul>
     <div class="sidebar-footer">
@@ -203,7 +211,7 @@
       <p>Wildcards do not match spaces, punctuation or dashes. Write those into the template: <code>%a-%a</code> for <code>ab12-cd34</code>, <code>%s %s</code> for a first and last name.</p>
 
       <h3>Two ways to write a wildcard rule</h3>
-      <table class="help-table">
+      <table class="help-table help-table-long">
         <thead><tr><th>Keyword</th><th>Replace with</th><th>Effect</th></tr></thead>
         <tbody>
           <tr><td><code>BB%i</code></td><td><code>BB%i</code></td><td>Template on both sides. Matches <code>BB</code> followed by digits, keeps <code>BB</code>, randomizes the digits.</td></tr>

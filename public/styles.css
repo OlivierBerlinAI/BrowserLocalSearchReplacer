@@ -45,6 +45,7 @@ body {
   height: 100vh;
   position: sticky;
   top: 0;
+  overflow-y: auto;
 }
 
 .sidebar-header {
@@ -66,7 +67,7 @@ body {
   margin: 0;
   padding: 8px;
   overflow-y: auto;
-  flex: 1;
+  flex: 1 0 84px;   /* always room for two entries, the sidebar scrolls instead */
 }
 
 .workspace-list li {
@@ -186,10 +187,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 8px;
 }
 .section-title h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.section-actions { display: flex; align-items: center; gap: 10px; }
+.section-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .segmented-sm .seg { padding: 4px 10px; font-size: 13px; }
 
 /* ---------- Compact keyword view ---------- */
@@ -332,6 +335,10 @@ body {
 .rules-table input[type="checkbox"]:disabled { opacity: 0.3; cursor: not-allowed; }
 .rules-table tr.is-pattern input.kw, .rules-table tr.is-pattern input.rp { background: #fbfaf5; }
 .rules-table td.col-opt { text-align: center; }
+/* The option icons only show in the small-screen card layout (no table head there). */
+.opt-cell { display: inline-flex; align-items: center; justify-content: center; gap: 4px; color: var(--muted); }
+.opt-cell .icon { display: none; }
+.opt-cell:has(input:checked) { color: var(--primary); }
 .rules-table input[type="text"] {
   width: 100%;
   padding: 6px 8px;
@@ -419,7 +426,12 @@ body {
   gap: 16px;
   min-height: 0;
 }
-@media (max-width: 900px) { .io-columns { grid-template-columns: 1fr; } }
+@media (max-width: 900px) {
+  .io { flex: none; min-height: 0; }
+  .io-columns { grid-template-columns: 1fr; flex: none; }
+  .io-col { grid-template-rows: auto auto; }
+  .io-col textarea { height: 240px; }
+}
 
 .io-col {
   display: grid;
@@ -514,6 +526,7 @@ body {
   border-radius: var(--radius);
   box-shadow: 0 6px 20px rgba(0,0,0,0.18);
   max-width: calc(100% - 8px);
+  flex-wrap: wrap;
 }
 .sel-popup input.sel-popup-kw {
   width: 170px;
@@ -635,6 +648,7 @@ body.overwrite .rules-table input[type="text"]:focus { caret-shape: block; }
 .help-table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 13px; }
 .help-table th, .help-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .help-table th { font-size: 12px; color: var(--muted); background: #f0f2f5; }
+.import-table select { max-width: 100%; }
 .help-compact { width: min(680px, calc(100vw - 32px)); }
 .help-compact ul { margin: 4px 0; padding-left: 20px; }
 .help-compact li { margin: 4px 0; }
@@ -668,8 +682,141 @@ body.overwrite .rules-table input[type="text"]:focus { caret-shape: block; }
 }
 
 /* ---------- Small screens ---------- */
+.topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--sidebar-text);
+  cursor: pointer;
+}
+.topbar-btn:hover { background: rgba(255,255,255,0.1); }
+.topbar-btn .icon { width: 24px; height: 24px; }
+/* Drawer controls exist only in the small-screen layout below. */
+.topbar, .nav-backdrop, .nav-close { display: none; }
+
+/* Keyword table below ~1000px: one card per rule, the options carry their icon
+   instead of a column head (eight columns do not fit next to the sidebar). */
+@media (max-width: 1000px) {
+  #rules-table, #rules-table tbody { display: block; }
+  #rules-table thead { display: none; }
+  #rules-table tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: center;
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  #rules-table tr:last-child { border-bottom: none; }
+  #rules-table td { display: block; border-bottom: none; padding: 3px 4px; }
+  #rules-table td.col-kw, #rules-table td.col-rp { grid-column: span 3; }
+  #rules-table .col-opt, #rules-table .col-hits, #rules-table .col-del { width: auto; }
+  .opt-cell { min-height: 36px; width: 100%; cursor: pointer; }
+  .opt-cell .icon { display: inline-block; width: 18px; height: 18px; }
+  #rules-table input[type="checkbox"] { width: 20px; height: 20px; }
+  #rules-table .del { min-width: 36px; min-height: 36px; justify-content: center; }
+}
+
 @media (max-width: 760px) {
+  /* The page scrolls as a whole; the sidebar is a drawer behind the top bar. */
+  html, body { height: auto; }
   body { flex-direction: column; }
-  .sidebar { width: 100%; flex: none; height: auto; position: static; max-height: 45vh; }
-  .main { padding: 16px; height: auto; }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 4px 12px 4px 4px;
+    background: var(--sidebar-bg);
+    color: var(--sidebar-text);
+  }
+  .topbar-title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 7;
+    width: min(320px, 86vw);
+    flex: none;
+    height: 100%;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s;
+  }
+  body.nav-open .sidebar { transform: none; visibility: visible; box-shadow: 0 0 40px rgba(0,0,0,0.5); }
+  body.nav-open .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 6; background: rgba(15, 23, 42, 0.45); }
+  .sidebar-header { gap: 8px; padding: 8px 8px 8px 16px; }
+  .sidebar-header h1 { margin-right: auto; }
+  .nav-close { display: inline-flex; }
+  .workspace-list li { padding: 11px 12px; }
+
+  .main { padding: 16px 12px 24px; height: auto; overflow: visible; }
+  .ws-header { gap: 10px 16px; margin-bottom: 16px; }
+  .ws-name-wrap { flex-basis: 100%; }
+  .demo-note { margin-top: 0; }
+
+  /* 16px keeps iOS from zooming into a focused field. */
+  input[type="text"], textarea, select,
+  .rules-table input[type="text"], .compact-entry input[type="text"], .sel-popup input[type="text"], .seed-input,
+  .io-col textarea, .io-highlights { font-size: 16px; }
+
+  .compact-entry input[type="text"] { flex-basis: 130px; min-width: 0; }
+  .opt-check { min-height: 36px; padding: 0 6px; }
+  .pill { font-size: 13px; max-width: 100%; }
+  .pill > button { padding-top: 9px; padding-bottom: 9px; }
+  .pill-opt { padding: 8px 5px !important; }
+  .pill-del { padding: 8px 10px 8px 6px !important; }
+  .pill-main { min-width: 0; flex-wrap: wrap; row-gap: 3px; text-align: left; }
+  .pill-kw, .pill-rp { overflow-wrap: anywhere; }
+
+  .seed-label { flex: 1 1 100%; }
+  .seed-input { flex: 1; width: auto; min-width: 0; }
+
+  .io { padding: 12px; }
+  .io-toolbar { gap: 10px; }
+  .io-actions-right { margin-left: 0; }
+  .sel-popup input[type="text"], .sel-popup input.sel-popup-kw { flex: 1 1 110px; width: auto; min-width: 0; }
+  .sel-popup .btn-primary { margin-left: auto; padding: 7px 12px; }
+
+  .btn, .seg { min-height: 36px; }
+  .segmented-sm .seg { padding: 4px 12px; }
+  .checkbox { min-height: 32px; }
+  .checkbox input[type="checkbox"] { width: 18px; height: 18px; }
+  .collapse-btn { min-height: 36px; }
+  .btn-icon { min-width: 36px; justify-content: center; }
+  .sidebar-footer .hint, .sidebar-footer .link-btn { font-size: 13px; }
+  .legal-links a { display: inline-block; padding: 4px 0; }
+
+  .help { width: calc(100vw - 16px); max-width: none; max-height: calc(100dvh - 24px); }
+  .help-head { padding: 8px 8px 8px 16px; }
+  .help-body { padding: 4px 16px 20px; }
+  .help-body code { white-space: pre-wrap; overflow-wrap: break-word; }
+  .help-table-long code { overflow-wrap: anywhere; }   /* whole example rules: may break anywhere to fit */
+  .help-table th, .help-table td { padding: 6px 5px; }
+  .dialog-actions { flex-wrap: wrap; }
+
+  /* Import list: one card per workspace, the action select gets its own line. */
+  .import-table, .import-table tbody { display: block; }
+  .import-table thead { display: none; }
+  .import-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .import-table td { display: block; border-bottom: none; padding: 0; }
+  .import-table td:nth-child(1) { flex: 1 1 100%; font-weight: 600; overflow-wrap: anywhere; }
+  .import-table td:nth-child(2)::after { content: " keywords ·"; }
+  .import-table td:nth-child(2) { color: var(--muted); }
+  .import-table td:nth-child(4) { flex: 1 1 100%; margin-top: 4px; }
+  .import-table select { width: 100%; min-height: 36px; font-size: 16px; }
+
+  .toast { bottom: 16px; max-width: calc(100vw - 32px); text-align: center; }
+}
+
+/* Short landscape phones: do not spend a fifth of the height on a fixed bar. */
+@media (max-width: 760px) and (max-height: 480px) {
+  .topbar { position: static; }
 }

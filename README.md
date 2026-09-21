@@ -55,7 +55,8 @@ The browser tests need Playwright's Chromium once: `npm install` then
 `npx playwright install chromium` (about 115 MB). Alternatively point
 `BLSR_BROWSER_PATH` at an existing Chromium/Chrome binary. Each test starts the
 server on a free port, opens a fresh page with an empty localStorage and drives
-the real UI (rules, wildcards, mappings, demos, selection popup, dialogs, CSP).
+the real UI (rules, wildcards, mappings, demos, selection popup, dialogs, CSP,
+and a phone-sized viewport where nothing may stick out of the screen).
 The GitHub Actions workflow in `.github/workflows/test.yml` runs both suites on
 every push.
 
@@ -109,6 +110,10 @@ nginx pass upstream headers through by default; do not override them with
    footer brings them back. Hidden demos are not exported; imported copies of
    demos become ordinary workspaces. The demo definitions live in
    `public/demos.js`.
+   On small screens (up to 760 px wide) the left bar is a drawer: the menu
+   button in the top bar opens it, picking a workspace or any action closes it.
+   Below 1000 px the keyword table shows one card per keyword, the four options
+   labelled by the same icons as in the compact view.
 2. **Keywords**: each row has a keyword, its replacement and four per-keyword
    options:
    - *Case-insensitive* – `Acme`, `ACME` and `acme` all match.

@@ -469,4 +469,79 @@ test('workspace can be renamed via the title field', async (page) => {
   assert.strictEqual(await page.inputValue('#ws-name'), 'My renamed workspace');
 });
 
+// ---------- Small screens ----------
+// Nothing may stick out of the viewport sideways: not the page, no visible control.
+async function assertFitsViewport(page, what) {
+  const problems = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const out = [];
+    if (document.documentElement.scrollWidth > vw + 1) out.push('page scrolls horizontally');
+    const scope = document.querySelector('dialog[open]') || document.body;
+    for (const el of scope.querySelectorAll('button, a, input, select, textarea')) {
+      if (el.closest('[hidden]') || getComputedStyle(el).visibility === 'hidden') continue;
+      const b = el.getBoundingClientRect();
+      if (b.width === 0 || b.height === 0) continue;
+      if (b.left < -1 || b.right > vw + 1) out.push((el.id || el.className || el.tagName) + ' ' + Math.round(b.left) + '..' + Math.round(b.right));
+    }
+    return out;
+  });
+  assert.deepStrictEqual(problems, [], what);
+}
+
+test('phone: drawer navigation, card table, stacked texts, nothing off-screen', async (page) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await wait(page, 400); // the drawer's hide transition
+  assert.strictEqual(await page.textContent('#topbar-title'), 'Demo 1 – Basics');
+  await assertFitsViewport(page, 'table view');
+
+  // The sidebar is a drawer: closed at first, a workspace tap selects and closes it.
+  assert.ok(!(await page.isVisible('#workspace-list li')));
+  await page.click('#btn-nav');
+  await wait(page, 300);
+  assert.strictEqual(await page.getAttribute('#btn-nav', 'aria-expanded'), 'true');
+  assert.ok(await page.isVisible('#btn-reset'), 'footer reachable in the drawer');
+  await page.click('#workspace-list li:nth-child(2)');
+  await wait(page, 300);
+  assert.strictEqual(await page.textContent('#topbar-title'), 'Demo 2 – Wildcards (JSON)');
+  assert.ok(!(await page.isVisible('#workspace-list li')), 'drawer closed after selecting');
+  await assertFitsViewport(page, 'wildcard workspace with mappings');
+  await page.click('#btn-nav');
+  await wait(page, 300);
+  await page.mouse.click(350, 320); // backdrop
+  await wait(page, 300);
+  assert.ok(!(await page.isVisible('#workspace-list li')), 'backdrop closes the drawer');
+
+  // Keyword rows are cards: no table head, options labelled by their icon.
+  assert.ok(!(await page.isVisible('#rules-table thead')));
+  assert.ok(await page.isVisible('#rules-body tr:first-child .opt-cell .icon'));
+  await page.click('#rules-body tr:first-child .opt-cell:has(.ci)');
+  assert.ok(await page.isChecked('#rules-body tr:first-child .ci'));
+
+  // Original and result are stacked and do not overlap.
+  const [a, b] = await page.evaluate(() => ['#io-in', '#io-out'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }));
+  assert.ok(b.top >= a.bottom, 'result textarea starts below the original');
+
+  // Selection popup stays inside the field.
+  await selectInInput(page, 'items');
+  assert.ok(await page.isVisible('#sel-popup'));
+  await assertFitsViewport(page, 'selection popup');
+  await page.click('#sel-popup-close');
+
+  await page.click('#view-compact');
+  await assertFitsViewport(page, 'compact view');
+  await page.click('#btn-help');
+  await assertFitsViewport(page, 'help dialog');
+  const help = await page.evaluate(() => { const b = document.querySelector('#help-dialog .help-body'); return b.scrollWidth - b.clientWidth; });
+  assert.ok(help <= 1, 'help scrolls only vertically');
+  await page.click('#help-dialog .help-head .dialog-close');
+});
+
+test('desktop: no drawer controls, keyword table keeps its head', async (page) => {
+  assert.ok(!(await page.isVisible('#btn-nav')));
+  assert.ok(!(await page.isVisible('#btn-nav-close')));
+  assert.ok(await page.isVisible('#workspace-list li'));
+  assert.ok(await page.isVisible('#rules-table thead'));
+  assert.ok(!(await page.isVisible('#rules-body tr:first-child .opt-cell .icon')));
+});
+
 run();

@@ -299,6 +299,8 @@ function renderSidebar() {
     li.addEventListener('click', () => selectWorkspace(ws.id));
     ul.appendChild(li);
   }
+  const active = activeWorkspace();
+  $('#topbar-title').textContent = active ? active.name || 'Untitled' : 'Workspaces';
   const hidden = hiddenDemos().length;
   $('#btn-restore-demos').hidden = hidden === 0;
   $('#btn-restore-demos').textContent = `Restore demo workspace${hidden === 1 ? '' : 's'} (${hidden})`;
@@ -415,10 +417,10 @@ function renderRules() {
     tr.innerHTML = `
       <td class="col-kw"><input type="text" class="kw" placeholder="Keyword" spellcheck="false"></td>
       <td class="col-rp"><input type="text" class="rp" placeholder="Replacement" spellcheck="false"></td>
-      <td class="col-opt"><input type="checkbox" class="ci" title="Case-insensitive"></td>
-      <td class="col-opt"><input type="checkbox" class="ww" title="Whole word only"></td>
-      <td class="col-opt"><input type="checkbox" class="pt" title="Wildcards (%d %i %s %a %x)"></td>
-      <td class="col-opt"><input type="checkbox" class="sc" title="Text in seed"></td>
+      <td class="col-opt"><label class="opt-cell" title="Case-insensitive"><input type="checkbox" class="ci" title="Case-insensitive"><svg class="icon" aria-hidden="true"><use href="#mdi-format-letter-case"/></svg></label></td>
+      <td class="col-opt"><label class="opt-cell" title="Whole word only"><input type="checkbox" class="ww" title="Whole word only"><svg class="icon" aria-hidden="true"><use href="#mdi-format-letter-matches"/></svg></label></td>
+      <td class="col-opt"><label class="opt-cell" title="Wildcards (%d %i %s %a %x)"><input type="checkbox" class="pt" title="Wildcards (%d %i %s %a %x)"><svg class="icon" aria-hidden="true"><use href="#mdi-regex"/></svg></label></td>
+      <td class="col-opt"><label class="opt-cell" title="Text in seed"><input type="checkbox" class="sc" title="Text in seed"><svg class="icon" aria-hidden="true"><use href="#mdi-seed"/></svg></label></td>
       <td class="col-hits"><span class="hits"></span></td>
       <td class="col-del"><button class="btn btn-icon del" title="Remove keyword"></button></td>
     `;
@@ -1159,9 +1161,10 @@ function showSelPopup() {
   // Place it under the end of the match/selection, kept inside the field.
   const c = selectionCoords(ta, anchor);
   pop.hidden = false;
+  pop.style.left = '0px'; // measure the unclamped width, not one squeezed by the previous position
   const field = ta.parentElement;
   const maxLeft = Math.max(0, field.clientWidth - pop.offsetWidth - 4);
-  let top = c.top + c.height + 6;
+  let top = Math.max(0, c.top + c.height + 6);
   if (top + pop.offsetHeight > ta.clientHeight) top = Math.max(0, c.top - pop.offsetHeight - 6);
   pop.style.left = Math.min(Math.max(0, c.left), maxLeft) + 'px';
   pop.style.top = top + 'px';
@@ -1500,6 +1503,16 @@ function resetAll() {
 
 // ---------- Wire up ----------
 $('#btn-add-workspace').addEventListener('click', addWorkspace);
+
+// Small screens: the sidebar is a drawer (see styles.css). Any action in it closes it.
+function setNavOpen(open) {
+  document.body.classList.toggle('nav-open', open);
+  $('#btn-nav').setAttribute('aria-expanded', String(open));
+}
+$('#btn-nav').addEventListener('click', () => setNavOpen(!document.body.classList.contains('nav-open')));
+$('#nav-backdrop').addEventListener('click', () => setNavOpen(false));
+$('#sidebar').addEventListener('click', (e) => { if (e.target.closest('button, li, a')) setNavOpen(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNavOpen(false); });
 $('#btn-delete-workspace').addEventListener('click', deleteWorkspace);
 $('#btn-restore-demos').addEventListener('click', restoreDemos);
 $('#btn-add-rule').addEventListener('click', addRule);
@@ -1600,6 +1613,14 @@ $('#live-update').addEventListener('change', (e) => setLiveUpdate(e.target.check
   ta.addEventListener('mouseup', () => setTimeout(showSelPopup, 0));
   ta.addEventListener('keyup', (e) => { if (e.shiftKey || e.key === 'Shift') showSelPopup(); });
   ta.addEventListener('select', () => setTimeout(showSelPopup, 0));
+  // Touch: dragging the selection handles fires neither mouseup nor keyup, and
+  // iOS does not fire `select` reliably. Wait until the handles have settled.
+  let selTimer = 0;
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(selTimer);
+    if (document.activeElement !== ta || ta.selectionStart === ta.selectionEnd) return;
+    selTimer = setTimeout(showSelPopup, 250);
+  });
   ta.addEventListener('input', () => selPopup.hide());
   ta.addEventListener('scroll', () => { if (!pop.hidden) showSelPopup(); });
   document.addEventListener('mousedown', (e) => {
