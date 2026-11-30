@@ -684,6 +684,22 @@ function cancelEdit() {
   renderPills();
 }
 
+// What a rule matches, as a comparable key: its effective wildcard template, or
+// its literal keyword when it has none, plus the options that change matching.
+function ruleMatchKey(r) {
+  const shape = Replacer.describeRule(r).matches;
+  const text = shape !== null ? 'P:' + shape : 'L:' + r.keyword;
+  return (r.caseInsensitive ? 'i' : '-') + (r.wholeWord ? 'w' : '-') + (r.caseInsensitive ? text.toLowerCase() : text);
+}
+
+// An existing rule that already matches exactly what `values` would match.
+// Returns the toast text for it, or null. `except` is the rule being edited.
+function duplicateMessage(ws, values, except) {
+  const key = ruleMatchKey(values);
+  if (!ws.rules.some((r) => r !== except && ruleMatchKey(r) === key)) return null;
+  return Replacer.describeRule(values).matches !== null ? 'A wildcard rule for this shape already exists.' : `"${values.keyword}" is already a keyword.`;
+}
+
 // Add a new rule from the entry row, or save the rule being edited.
 // The option checkboxes keep their state so several similar entries go fast.
 function submitEntry() {
@@ -701,8 +717,11 @@ function submitEntry() {
     seedIncludesText: pattern && $('#ce-sc').checked,
   };
   if (pattern && values.replacement === '') values.replacement = keyword;
+  const editing = editingRuleId ? ws.rules.find((r) => r.id === editingRuleId) : null;
+  const dup = duplicateMessage(ws, values, editing);
+  if (dup) { toast(dup); $('#ce-kw').focus(); $('#ce-kw').select(); return; } // fields stay, to be changed
   if (editingRuleId) {
-    const rule = ws.rules.find((r) => r.id === editingRuleId);
+    const rule = editing;
     if (rule) Object.assign(rule, values);
     editingRuleId = null;
     $('#ce-add').textContent = 'Add';
@@ -1200,12 +1219,9 @@ function submitSelPopup() {
   // either field: that is a plain keyword, whatever the wildcard button says.
   const hasWildcard = (t) => Replacer.parseTemplate(t).some((seg) => seg.type === 'ph');
   const pattern = selPopup.pattern && (hasWildcard(keyword) || hasWildcard(replacement));
-  // Same shape = same effective keyword template; rules without one (null) never collide here.
-  const shape = pattern ? Replacer.describeRule({ keyword, replacement, pattern }).matches : null;
-  const duplicate = ws.rules.find((r) => r.keyword === keyword && (!pattern || (r.pattern && r.replacement === replacement)))
-    || (shape !== null && ws.rules.find((r) => r.pattern && Replacer.describeRule(r).matches === shape));
-  if (duplicate) {
-    toast(pattern ? 'A wildcard rule for this shape already exists.' : `"${keyword}" is already a keyword.`);
+  const dup = duplicateMessage(ws, { keyword, replacement, pattern });
+  if (dup) {
+    toast(dup);
     selPopup.hide();
     return;
   }

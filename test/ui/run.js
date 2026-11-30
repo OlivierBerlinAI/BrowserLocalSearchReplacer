@@ -450,6 +450,72 @@ test('variations: one value as plain keyword, its siblings through a wildcard ru
   assert.ok(/^order (\d{4}), order \d{4}, order \1, order \d\d$/.test(await page.inputValue('#io-out')), await page.inputValue('#io-out'));
 });
 
+test('variations: the compact entry row rejects duplicates, when adding and when editing', async (page) => {
+  await page.click('#btn-add-workspace');
+  await page.click('#view-compact');
+  const submit = async (kw, rp, opts = {}) => {
+    await page.fill('#ce-kw', kw);
+    await page.fill('#ce-rp', rp);
+    for (const id of ['ce-ci', 'ce-ww', 'ce-pt', 'ce-sc']) await page.setChecked('#' + id, !!opts[id]);
+    await page.press('#ce-kw', 'Enter');
+  };
+  const pt = { 'ce-pt': true };
+  await submit('Anna', 'PERSON_1');
+  await submit('acme', 'COMPANY', { 'ce-ci': true });
+  await submit('BB%i', '', pt);
+  await submit('4711', '%i', pt); // example -> template, shape %i
+  const before = ['Anna->PERSON_1', 'acme->COMPANY', '%BB%i->BB%i', '%4711->%i'];
+  assert.deepStrictEqual(await ruleList(page), before);
+
+  const KW = (k) => '"' + k + '" is already a keyword.';
+  const SHAPE = 'A wildcard rule for this shape already exists.';
+  const rejected = [
+    ['Anna', 'PERSON_2', {}, KW('Anna')],
+    ['Anna', 'PERSON_2', pt, KW('Anna')], // wildcards on but none used: still the plain keyword
+    ['ACME', 'OTHER', { 'ce-ci': true }, KW('ACME')], // same keyword once case is ignored
+    ['BB%i', 'XX%i', pt, SHAPE],
+    ['BB99', 'BB%i', pt, SHAPE],
+    ['%i', '%i', pt, SHAPE],
+    ['12', '%i', pt, SHAPE],
+  ];
+  for (const [kw, rp, opts, msg] of rejected) {
+    await submit(kw, rp, opts);
+    assert.strictEqual(await page.textContent('#toast'), msg, kw + ' -> ' + rp);
+    assert.strictEqual(await page.inputValue('#ce-kw'), kw, 'entry stays for correction');
+    assert.strictEqual(await page.inputValue('#ce-rp'), rp);
+    assert.deepStrictEqual(await ruleList(page), before, kw + ' -> ' + rp);
+  }
+
+  // Real variations are still accepted: other options, other spelling, plain text beside a wildcard.
+  await submit('Anna', 'PERSON_WORD', { 'ce-ww': true });
+  await submit('ACME', 'COMPANY_UPPER');
+  await submit('BB%i', 'LITERAL'); // wildcards off: the text "BB%i" itself
+  await submit('4711', 'ORDER_1'); // plain keyword for one value of the %i shape
+  await submit('CC%i', '', pt);
+  const all = before.concat(['Anna->PERSON_WORD', 'ACME->COMPANY_UPPER', 'BB%i->LITERAL', '4711->ORDER_1', '%CC%i->CC%i']);
+  assert.deepStrictEqual(await ruleList(page), all);
+  assert.strictEqual(await page.inputValue('#ce-kw'), '', 'entry cleared after a successful add');
+
+  // Editing: saving a rule unchanged is fine, turning it into another rule is not.
+  const lastPill = () => page.locator('#rules-pills .pill').last().locator('.pill-main');
+  await lastPill().click();
+  assert.strictEqual(await page.textContent('#ce-add'), 'Save');
+  await page.press('#ce-kw', 'Enter');
+  assert.strictEqual(await page.textContent('#ce-add'), 'Add', 'unchanged rule saved');
+  assert.deepStrictEqual(await ruleList(page), all);
+  await lastPill().click();
+  await page.fill('#ce-kw', 'BB%i');
+  await page.fill('#ce-rp', 'BB%i');
+  await page.press('#ce-kw', 'Enter');
+  assert.strictEqual(await page.textContent('#toast'), SHAPE);
+  assert.strictEqual(await page.textContent('#ce-add'), 'Save', 'still editing');
+  assert.deepStrictEqual(await ruleList(page), all);
+  await page.fill('#ce-kw', 'DD%i');
+  await page.fill('#ce-rp', 'DD%i');
+  await page.press('#ce-kw', 'Enter');
+  assert.deepStrictEqual(await ruleList(page), all.slice(0, -1).concat(['%DD%i->DD%i']));
+});
+
 test('variations: one keyword in several spellings and option combinations', async (page) => {
   await page.click('#btn-add-workspace');
   await page.click('#view-compact');
