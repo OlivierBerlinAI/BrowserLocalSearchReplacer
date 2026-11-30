@@ -472,7 +472,7 @@ function renderRules() {
     tr.querySelector('.del').addEventListener('click', () => deleteRule(rule.id));
     // Enter in the replacement field adds a new row for quick data entry.
     rp.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); notifyDuplicate(rule); addRule(); }
+      if (e.key === 'Enter') { e.preventDefault(); addRule(); notifyDuplicate(rule); } // after the re-render, so the flash survives
     });
     tbody.appendChild(tr);
   }
@@ -523,8 +523,7 @@ function refreshRuleStatus() {
 function notifyDuplicate(rule) {
   const ws = activeWorkspace();
   if (!ws || rule.keyword.trim() === '') return;
-  const msg = duplicateMessage(ws, rule, rule);
-  if (msg) toast(msg + ' Only the first one is used.');
+  reportDuplicate(ws, rule, rule, ' Only the first one is used.');
 }
 
 function hasPatternRules(ws) {
@@ -734,12 +733,38 @@ function duplicateRuleIds(ws) {
   return ids;
 }
 
-// An existing rule that already matches exactly what `values` would match.
-// Returns the toast text for it, or null. `except` is the rule being edited.
-function duplicateMessage(ws, values, except) {
+// If an existing rule already matches exactly what `values` would match: say so,
+// let that rule light up for a moment, and return true. `except` is the rule being edited.
+function reportDuplicate(ws, values, except, suffix) {
   const key = ruleMatchKey(values);
-  if (!ws.rules.some((r) => r !== except && r.keyword.trim() !== '' && ruleMatchKey(r) === key)) return null;
-  return Replacer.describeRule(values).matches !== null ? 'A wildcard rule for this shape already exists.' : `"${values.keyword}" is already a keyword.`;
+  const other = ws.rules.find((r) => r !== except && r.keyword.trim() !== '' && ruleMatchKey(r) === key);
+  if (!other) return false;
+  const msg = Replacer.describeRule(values).matches !== null ? 'A wildcard rule for this shape already exists.' : `"${values.keyword}" is already a keyword.`;
+  toast(msg + (suffix || ''));
+  flashRule(other.id);
+  return true;
+}
+
+// Point at a rule: its table row / pill lights up briefly. Only the keyword list
+// is scrolled to bring it into view, never the page (the user may be working in the text).
+function flashRule(id) {
+  for (const el of document.querySelectorAll('#rules-body tr, #rules-pills .pill')) {
+    if (el.dataset.id !== id) continue;
+    const box = el.closest('#rules-scroll, #rules-pills');
+    if (box && el.offsetParent !== null) {
+      const head = box.querySelector('thead');
+      const top = box.getBoundingClientRect().top + (head ? head.offsetHeight : 0);
+      const bottom = box.getBoundingClientRect().top + box.clientHeight;
+      const r = el.getBoundingClientRect();
+      if (r.top < top) box.scrollTop -= top - r.top;
+      else if (r.bottom > bottom) box.scrollTop += r.bottom - bottom;
+    }
+    el.classList.remove('flash');
+    void el.offsetWidth; // restart the animation if it is still running
+    el.classList.add('flash');
+    clearTimeout(el.flashTimer);
+    el.flashTimer = setTimeout(() => el.classList.remove('flash'), 1500);
+  }
 }
 
 // Add a new rule from the entry row, or save the rule being edited.
@@ -760,8 +785,7 @@ function submitEntry() {
   };
   if (pattern && values.replacement === '') values.replacement = keyword;
   const editing = editingRuleId ? ws.rules.find((r) => r.id === editingRuleId) : null;
-  const dup = duplicateMessage(ws, values, editing);
-  if (dup) { toast(dup); $('#ce-kw').focus(); $('#ce-kw').select(); return; } // fields stay, to be changed
+  if (reportDuplicate(ws, values, editing)) { $('#ce-kw').focus(); $('#ce-kw').select(); return; } // fields stay, to be changed
   if (editingRuleId) {
     const rule = editing;
     if (rule) Object.assign(rule, values);
@@ -1261,9 +1285,7 @@ function submitSelPopup() {
   // either field: that is a plain keyword, whatever the wildcard button says.
   const hasWildcard = (t) => Replacer.parseTemplate(t).some((seg) => seg.type === 'ph');
   const pattern = selPopup.pattern && (hasWildcard(keyword) || hasWildcard(replacement));
-  const dup = duplicateMessage(ws, { keyword, replacement, pattern });
-  if (dup) {
-    toast(dup);
+  if (reportDuplicate(ws, { keyword, replacement, pattern })) {
     selPopup.hide();
     return;
   }

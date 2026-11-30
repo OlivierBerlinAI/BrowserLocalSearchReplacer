@@ -583,6 +583,79 @@ test('variations: the table marks duplicate rows while they are edited in place'
   assert.strictEqual(await dupRows(), '---');
 });
 
+test('variations: the rule a duplicate collides with lights up briefly', async (page) => {
+  await page.click('#btn-add-workspace');
+  // [keyword, flashing] per rule, read from the table rows or the pills.
+  const flashing = (sel) => page.locator(sel).evaluateAll((els) => els.map((el) => (el.classList.contains('flash') ? 'F' : '-')).join(''));
+  const animated = (sel) => page.locator(sel).evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName));
+
+  // Popup, table view visible.
+  await page.click('#view-table');
+  await page.fill('#io-in', 'Anna and Bob, order 4711, sku BB12345678');
+  for (const needle of ['Anna', 'BB12345678']) {
+    await selectInInput(page, needle);
+    await page.click('#sel-popup-add');
+    await wait(page, 150);
+  }
+  assert.strictEqual(await flashing('#rules-body tr'), '--', 'a new rule does not flash');
+  await selectInInput(page, 'Bob');
+  await page.fill('#sel-popup-kw', 'Anna');
+  await page.press('#sel-popup-rp', 'Enter');
+  assert.strictEqual(await flashing('#rules-body tr'), 'F-');
+  assert.deepStrictEqual(await animated('#rules-body tr .kw'), ['rule-flash', 'none']);
+  await selectInInput(page, '4711');
+  await page.fill('#sel-popup-kw', 'BB7');
+  await page.fill('#sel-popup-rp', 'BB%i');
+  await page.press('#sel-popup-rp', 'Enter');
+  assert.strictEqual(await flashing('#rules-body tr'), 'FF', 'the first one is still fading');
+  await wait(page, 1700);
+  assert.strictEqual(await flashing('#rules-body tr'), '--', 'the flash ends by itself');
+
+  // Table: typing a duplicate lights up the other row, not the one being edited.
+  await page.click('#btn-add-rule');
+  const rows = page.locator('#rules-body tr');
+  await rows.nth(2).locator('.kw').fill('Anna');
+  assert.strictEqual(await flashing('#rules-body tr'), '---', 'not while typing');
+  await rows.nth(2).locator('.rp').fill('X');
+  await rows.nth(2).locator('.rp').press('Enter'); // Enter adds the next row and reports the duplicate
+  assert.strictEqual(await flashing('#rules-body tr'), 'F---');
+  await rows.nth(2).locator('.del').click();
+  await rows.nth(2).locator('.del').click();
+  await wait(page, 1700);
+
+  // Compact view: entry row and popup light up the pill.
+  await page.click('#view-compact');
+  await page.fill('#ce-kw', 'BB%i');
+  await page.fill('#ce-rp', 'XX%i');
+  await page.setChecked('#ce-pt', true);
+  await page.press('#ce-kw', 'Enter');
+  assert.strictEqual(await flashing('#rules-pills .pill'), '-F');
+  assert.deepStrictEqual(await animated('#rules-pills .pill'), ['none', 'rule-flash']);
+  await selectInInput(page, 'Bob');
+  await page.fill('#sel-popup-kw', 'Anna');
+  await page.press('#sel-popup-rp', 'Enter');
+  assert.strictEqual(await flashing('#rules-pills .pill'), 'FF');
+
+  // A long list is scrolled (inside the list only) so the colliding rule is visible.
+  await page.click('#view-table');
+  await page.evaluate(() => {
+    const ws = activeWorkspace();
+    for (let i = 0; i < 40; i++) ws.rules.push(normalizeRule({ keyword: 'word' + i, replacement: 'W' + i }));
+    ws.rules.push(normalizeRule({ keyword: 'Zed', replacement: 'LAST' }));
+    renderRules(); applyRulesHeight();
+  });
+  const pageScroll = await page.evaluate(() => window.scrollY);
+  await selectInInput(page, 'Bob');
+  await page.fill('#sel-popup-kw', 'Zed');
+  await page.press('#sel-popup-rp', 'Enter');
+  const seen = await page.evaluate(() => {
+    const box = document.getElementById('rules-scroll').getBoundingClientRect();
+    const tr = document.querySelector('#rules-body tr.flash').getBoundingClientRect();
+    return { visible: tr.top >= box.top && tr.bottom <= box.bottom + 1, scrolled: document.getElementById('rules-scroll').scrollTop > 0, pageY: window.scrollY };
+  });
+  assert.deepStrictEqual(seen, { visible: true, scrolled: true, pageY: pageScroll });
+});
+
 test('variations: one keyword in several spellings and option combinations', async (page) => {
   await page.click('#btn-add-workspace');
   await page.click('#view-compact');
