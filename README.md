@@ -139,6 +139,10 @@ nginx pass upstream headers through by default; do not override them with
      wildcard shape, same case and whole-word options) are refused by the
      popup and the compact entry row. In the table, where fields are edited in
      place, both rows are marked orange; only the first one is used.
+   - *Same replacement* – two plain keywords may share a replacement
+     (`Anna` → `PERSON_1`, `Bob` → `PERSON_1`), but a warning asks first:
+     de-anonymizing can then only bring back one of them, the first in the
+     list. In the table a toast says so instead.
    - *Text in seed* (`S`, wildcard rules only) – also feeds the fixed text of
      the pattern into the random seed, so `BB%i` and `CC%i` produce different
      digits for the same input. Off by default: the same value gets the same

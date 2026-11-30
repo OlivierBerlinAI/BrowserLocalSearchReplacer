@@ -523,7 +523,12 @@ function refreshRuleStatus() {
 function notifyDuplicate(rule) {
   const ws = activeWorkspace();
   if (!ws || rule.keyword.trim() === '') return;
-  reportDuplicate(ws, rule, rule, ' Only the first one is used.');
+  if (reportDuplicate(ws, rule, rule, ' Only the first one is used.')) return;
+  // The table is edited in place, so there is nothing to confirm: just say it.
+  const other = sameReplacementRule(ws, rule, rule);
+  if (!other) return;
+  toast(`"${rule.keyword}" and "${other.keyword}" both become "${rule.replacement}". De-anonymizing turns it back into "${restoredKeyword(ws, rule, other, rule)}" only.`);
+  flashRule(other.id);
 }
 
 function hasPatternRules(ws) {
@@ -745,6 +750,41 @@ function reportDuplicate(ws, values, except, suffix) {
   return true;
 }
 
+// Two plain keywords with the same replacement: anonymizing is fine, but the way
+// back is ambiguous, since de-anonymizing can only turn the replacement into one
+// of them. Wildcard rules are restored through their mappings and are not affected.
+function sameReplacementRule(ws, values, except) {
+  const literal = (r) => Replacer.describeRule(r).matches === null;
+  if (!literal(values) || values.replacement === '') return null;
+  return ws.rules.find((r) => r !== except && literal(r) && r.keyword.trim() !== ''
+    && r.replacement === values.replacement && r.keyword !== values.keyword) || null;
+}
+
+// Of the two, the keyword that de-anonymizing brings back: the first in the list.
+function restoredKeyword(ws, values, other, except) {
+  const mine = except ? ws.rules.indexOf(except) : ws.rules.length;
+  return mine < ws.rules.indexOf(other) ? values.keyword : other.keyword;
+}
+
+// Ask before adding/saving such a rule. Calls onConfirm right away when there is
+// nothing to warn about; onCancel when the user wants to change the replacement.
+let pendingSameReplacement = null;
+function confirmSameReplacement(ws, values, except, onConfirm, onCancel) {
+  const other = sameReplacementRule(ws, values, except);
+  if (!other) { onConfirm(); return; }
+  const dlg = $('#same-rp-dialog');
+  const code = (t) => { const c = document.createElement('code'); c.textContent = t; return c; };
+  $('#same-rp-what').replaceChildren(code(values.keyword), ' and ', code(other.keyword), ' would both be replaced by ', code(values.replacement), '.');
+  $('#same-rp-why').replaceChildren('Anonymizing works as usual. De-anonymizing, however, can no longer tell the two apart: every ',
+    code(values.replacement), ' is turned back into ', code(restoredKeyword(ws, values, other, except)), ', the keyword that comes first in the list.');
+  $('#same-rp-confirm').textContent = except ? 'Save anyway' : 'Add anyway';
+  pendingSameReplacement = { onConfirm, onCancel };
+  dlg.returnValue = '';
+  openDialog('#same-rp-dialog');
+  $('#same-rp-cancel').focus(); // a second Enter must not confirm by accident
+  flashRule(other.id);
+}
+
 // Point at a rule: its table row / pill lights up briefly. Only the keyword list
 // is scrolled to bring it into view, never the page (the user may be working in the text).
 function flashRule(id) {
@@ -786,23 +826,24 @@ function submitEntry() {
   if (pattern && values.replacement === '') values.replacement = keyword;
   const editing = editingRuleId ? ws.rules.find((r) => r.id === editingRuleId) : null;
   if (reportDuplicate(ws, values, editing)) { $('#ce-kw').focus(); $('#ce-kw').select(); return; } // fields stay, to be changed
-  if (editingRuleId) {
-    const rule = editing;
-    if (rule) Object.assign(rule, values);
-    editingRuleId = null;
-    $('#ce-add').textContent = 'Add';
-    $('#ce-cancel').hidden = true;
-  } else {
-    ws.rules.push(normalizeRule(values));
-  }
-  $('#ce-kw').value = '';
-  $('#ce-rp').value = '';
-  saveState();
-  renderRules();
-  renderSidebar();
-  applyRulesHeight();
-  liveRun();
-  $('#ce-kw').focus();
+  confirmSameReplacement(ws, values, editing, () => {
+    if (editing) {
+      if (ws.rules.includes(editing)) Object.assign(editing, values);
+      editingRuleId = null;
+      $('#ce-add').textContent = 'Add';
+      $('#ce-cancel').hidden = true;
+    } else {
+      ws.rules.push(normalizeRule(values));
+    }
+    $('#ce-kw').value = '';
+    $('#ce-rp').value = '';
+    saveState();
+    renderRules();
+    renderSidebar();
+    applyRulesHeight();
+    liveRun();
+    $('#ce-kw').focus();
+  }, () => { $('#ce-rp').focus(); $('#ce-rp').select(); });
 }
 
 function renderAll() {
@@ -1276,9 +1317,13 @@ function submitSelPopup() {
   if (selPopup.rule) {
     const rule = selPopup.rule;
     if (!ws.rules.includes(rule)) { selPopup.hide(); return; }
-    Object.assign(rule, { keyword, replacement, pattern: selPopup.pattern });
-    if (!rule.pattern) rule.seedIncludesText = false;
-    finishSelPopup('Keyword updated.');
+    const values = { keyword, replacement, pattern: selPopup.pattern };
+    confirmSameReplacement(ws, values, rule, () => {
+      if (!ws.rules.includes(rule)) { selPopup.hide(); return; }
+      Object.assign(rule, values);
+      if (!rule.pattern) rule.seedIncludesText = false;
+      finishSelPopup('Keyword updated.');
+    }, backToSelPopup);
     return;
   }
   // A fixed replacement typed over the suggested template leaves no wildcard in
@@ -1289,8 +1334,17 @@ function submitSelPopup() {
     selPopup.hide();
     return;
   }
-  ws.rules.push(normalizeRule({ keyword, replacement, pattern }));
-  finishSelPopup(pattern ? `Wildcard rule added: matches ${Replacer.describeRule({ keyword, replacement, pattern }).matches}` : `Keyword "${keyword}" added.`);
+  confirmSameReplacement(ws, { keyword, replacement, pattern }, null, () => {
+    ws.rules.push(normalizeRule({ keyword, replacement, pattern }));
+    finishSelPopup(pattern ? `Wildcard rule added: matches ${Replacer.describeRule({ keyword, replacement, pattern }).matches}` : `Keyword "${keyword}" added.`);
+  }, backToSelPopup);
+}
+
+// The warning was answered with "change replacement": back into the popup's field.
+function backToSelPopup() {
+  if ($('#sel-popup').hidden) return;
+  $('#sel-popup-rp').focus();
+  $('#sel-popup-rp').select();
 }
 
 function deleteSelPopupRule() {
@@ -1618,6 +1672,12 @@ for (const dlg of document.querySelectorAll('dialog.help')) {
   // A click on the backdrop (outside the dialog box) closes it, like Esc does.
   dlg.addEventListener('click', (e) => { if (e.target === e.currentTarget) dlg.close(); });
 }
+$('#same-rp-confirm').addEventListener('click', () => $('#same-rp-dialog').close('ok'));
+$('#same-rp-dialog').addEventListener('close', (e) => {
+  const pending = pendingSameReplacement;
+  pendingSameReplacement = null;
+  if (pending) (e.target.returnValue === 'ok' ? pending.onConfirm : pending.onCancel)();
+});
 $('#btn-new-seed').addEventListener('click', newSeed);
 $('#btn-clear-mappings').addEventListener('click', clearMappings);
 $('#ws-seed').addEventListener('change', (e) => {
@@ -1711,7 +1771,7 @@ $('#live-update').addEventListener('change', (e) => setLiveUpdate(e.target.check
   document.addEventListener('mousedown', (e) => {
     if (!pop.hidden && !pop.contains(e.target) && e.target !== ta) selPopup.hide();
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { selPopup.hide(); ta.focus(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden && !document.querySelector('dialog[open]')) { selPopup.hide(); ta.focus(); } });
   $('#sel-popup-add').addEventListener('click', submitSelPopup);
   $('#sel-popup-del').addEventListener('click', deleteSelPopupRule);
   $('#sel-popup-pt').addEventListener('click', () => { selPopup.pattern = !selPopup.pattern; renderSelPopupMode(); $('#sel-popup-rp').focus(); });

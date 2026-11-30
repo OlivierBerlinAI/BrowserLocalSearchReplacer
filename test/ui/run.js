@@ -656,6 +656,123 @@ test('variations: the rule a duplicate collides with lights up briefly', async (
   assert.deepStrictEqual(seen, { visible: true, scrolled: true, pageY: pageScroll });
 });
 
+test('variations: two keywords with the same replacement ask for confirmation', async (page) => {
+  await page.click('#btn-add-workspace');
+  await page.click('#view-table');
+  const input = 'Anna, Bob and Cleo, order 4711 and 4712';
+  await page.fill('#io-in', input);
+  const dialogOpen = () => page.evaluate(() => document.getElementById('same-rp-dialog').open);
+  const dialogText = async () => (await page.textContent('#same-rp-what')) + ' | ' + (await page.textContent('#same-rp-why'));
+  const popupAdd = async (needle, rp) => {
+    await selectInInput(page, needle);
+    await page.fill('#sel-popup-rp', rp);
+    await page.press('#sel-popup-rp', 'Enter');
+    await wait(page, 150);
+  };
+  await popupAdd('Anna', 'PERSON_1');
+  assert.ok(!(await dialogOpen()), 'a first use of a replacement needs no warning');
+
+  // Popup: warning names both keywords and what comes back; the other rule lights up.
+  await popupAdd('Bob', 'PERSON_1');
+  assert.ok(await dialogOpen());
+  assert.strictEqual(await dialogText(), 'Bob and Anna would both be replaced by PERSON_1. | Anonymizing works as usual. De-anonymizing, however, can no longer tell the two apart: every PERSON_1 is turned back into Anna, the keyword that comes first in the list.');
+  assert.strictEqual(await page.textContent('#same-rp-confirm'), 'Add anyway');
+  assert.ok(await page.evaluate(() => document.querySelector('#rules-body tr').classList.contains('flash')));
+  assert.deepStrictEqual(await ruleList(page), ['Anna->PERSON_1'], 'nothing added yet');
+
+  // "Change replacement" (also Enter, the default) goes back into the popup.
+  await page.keyboard.press('Enter');
+  assert.ok(!(await dialogOpen()));
+  assert.ok(await page.isVisible('#sel-popup'));
+  assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'sel-popup-rp');
+  assert.deepStrictEqual(await ruleList(page), ['Anna->PERSON_1']);
+  // Esc closes only the dialog, not the popup behind it.
+  await page.press('#sel-popup-rp', 'Enter');
+  assert.ok(await dialogOpen());
+  await page.keyboard.press('Escape');
+  assert.ok(!(await dialogOpen()) && await page.isVisible('#sel-popup'));
+  assert.deepStrictEqual(await ruleList(page), ['Anna->PERSON_1']);
+  // "Add anyway" adds it.
+  await page.press('#sel-popup-rp', 'Enter');
+  await page.click('#same-rp-confirm');
+  await wait(page, 200);
+  assert.ok(!(await dialogOpen()) && await page.isHidden('#sel-popup'));
+  assert.deepStrictEqual(await ruleList(page), ['Anna->PERSON_1', 'Bob->PERSON_1']);
+  const out = await page.inputValue('#io-out');
+  assert.strictEqual(out, 'PERSON_1, PERSON_1 and Cleo, order 4711 and 4712');
+  // ... and the way back is exactly as lossy as announced.
+  await page.click('#mode-deanon');
+  await page.fill('#io-in', out);
+  await wait(page, 200);
+  assert.strictEqual(await page.inputValue('#io-out'), 'Anna, Anna and Cleo, order 4711 and 4712');
+  await page.click('#mode-anon');
+  await page.fill('#io-in', input);
+  await wait(page, 200);
+
+  // Popup, editing a rule: "Save anyway".
+  await popupAdd('Cleo', 'PERSON_3');
+  await clickInInput(page, 'Cleo');
+  await page.fill('#sel-popup-rp', 'PERSON_1');
+  await page.press('#sel-popup-rp', 'Enter');
+  assert.ok(await dialogOpen());
+  assert.strictEqual(await page.textContent('#same-rp-confirm'), 'Save anyway');
+  await page.click('#same-rp-cancel');
+  assert.deepStrictEqual(await ruleList(page), ['Anna->PERSON_1', 'Bob->PERSON_1', 'Cleo->PERSON_3']);
+  await page.keyboard.press('Escape');
+
+  // No warning: wildcard rules (restored through mappings), an empty replacement,
+  // and the same keyword with other options (comes back the same either way).
+  await popupAdd('4711', '%i');
+  assert.ok(!(await dialogOpen()));
+  await page.click('#view-compact');
+  const entry = async (kw, rp, opts = {}) => {
+    await page.fill('#ce-kw', kw);
+    await page.fill('#ce-rp', rp);
+    for (const id of ['ce-ci', 'ce-ww', 'ce-pt', 'ce-sc']) await page.setChecked('#' + id, !!opts[id]);
+    await page.press('#ce-kw', 'Enter');
+  };
+  await entry('BB%i', '%i', { 'ce-pt': true });
+  await entry('gone', '');
+  await entry('also gone', '');
+  await entry('Cleo', 'PERSON_3', { 'ce-ww': true });
+  assert.ok(!(await dialogOpen()));
+  const base = ['Anna->PERSON_1', 'Bob->PERSON_1', 'Cleo->PERSON_3', '%4711->%i', '%BB%i->%i', 'gone->', 'also gone->', 'Cleo->PERSON_3'];
+  assert.deepStrictEqual(await ruleList(page), base);
+
+  // Compact entry row: cancel keeps the entry, confirm adds it.
+  await entry('Dora', 'PERSON_3');
+  assert.ok(await dialogOpen());
+  assert.ok((await dialogText()).startsWith('Dora and Cleo would both be replaced by PERSON_3.'));
+  assert.ok(await page.evaluate(() => document.querySelectorAll('#rules-pills .pill')[2].classList.contains('flash')));
+  await page.click('#same-rp-cancel');
+  assert.strictEqual(await page.inputValue('#ce-kw'), 'Dora');
+  assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'ce-rp');
+  assert.deepStrictEqual(await ruleList(page), base);
+  await page.press('#ce-kw', 'Enter');
+  await page.click('#same-rp-confirm');
+  assert.deepStrictEqual(await ruleList(page), base.concat(['Dora->PERSON_3']));
+  assert.strictEqual(await page.inputValue('#ce-kw'), '');
+
+  // Editing the earlier rule of a pair: now that one is what comes back.
+  await page.locator('#rules-pills .pill').nth(2).locator('.pill-main').click();
+  await page.fill('#ce-kw', 'Cleopatra');
+  await page.press('#ce-kw', 'Enter');
+  assert.ok((await dialogText()).endsWith('every PERSON_3 is turned back into Cleopatra, the keyword that comes first in the list.'));
+  await page.click('#same-rp-confirm');
+  assert.strictEqual((await ruleList(page))[2], 'Cleopatra->PERSON_3');
+
+  // Table: edited in place, so a toast instead of a question.
+  await page.click('#view-table');
+  await page.click('#btn-add-rule');
+  const row = page.locator('#rules-body tr').last();
+  await row.locator('.kw').fill('Emil');
+  await row.locator('.rp').fill('PERSON_3');
+  await row.locator('.rp').blur();
+  assert.ok(!(await dialogOpen()));
+  assert.strictEqual(await page.textContent('#toast'), '"Emil" and "Cleopatra" both become "PERSON_3". De-anonymizing turns it back into "Cleopatra" only.');
+  assert.ok(await page.evaluate(() => document.querySelectorAll('#rules-body tr')[2].classList.contains('flash')));
+});
+
 test('variations: one keyword in several spellings and option combinations', async (page) => {
   await page.click('#btn-add-workspace');
   await page.click('#view-compact');
