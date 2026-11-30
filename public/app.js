@@ -1304,7 +1304,11 @@ function finishSelPopup(msg) {
   applyRulesHeight();
   liveRun();
   if (msg) toast(msg);
-  $('#io-in').focus();
+  // Back to the text with a plain caret: a selection that is still there would
+  // bring the popup straight back (for the rule that was just added).
+  const ta = $('#io-in');
+  ta.focus();
+  ta.setSelectionRange(ta.selectionEnd, ta.selectionEnd);
 }
 
 // Add mode: create a rule from the selection. Edit mode: save the changes.
@@ -1769,7 +1773,8 @@ $('#live-update').addEventListener('change', (e) => setLiveUpdate(e.target.check
   ta.addEventListener('input', () => selPopup.hide());
   ta.addEventListener('scroll', () => { if (!pop.hidden) showSelPopup(); });
   document.addEventListener('mousedown', (e) => {
-    if (!pop.hidden && !pop.contains(e.target) && e.target !== ta) selPopup.hide();
+    // A dialog opened from the popup (the same-replacement warning) is not "outside".
+    if (!pop.hidden && !pop.contains(e.target) && e.target !== ta && !e.target.closest('dialog')) selPopup.hide();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden && !document.querySelector('dialog[open]')) { selPopup.hide(); ta.focus(); } });
   $('#sel-popup-add').addEventListener('click', submitSelPopup);

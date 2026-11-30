@@ -671,6 +671,8 @@ test('variations: two keywords with the same replacement ask for confirmation', 
   };
   await popupAdd('Anna', 'PERSON_1');
   assert.ok(!(await dialogOpen()), 'a first use of a replacement needs no warning');
+  await wait(page, 600);
+  assert.ok(await page.isHidden('#sel-popup'), 'the popup stays away after adding');
 
   // Popup: warning names both keywords and what comes back; the other rule lights up.
   await popupAdd('Bob', 'PERSON_1');
@@ -692,11 +694,19 @@ test('variations: two keywords with the same replacement ask for confirmation', 
   await page.keyboard.press('Escape');
   assert.ok(!(await dialogOpen()) && await page.isVisible('#sel-popup'));
   assert.deepStrictEqual(await ruleList(page), ['Anna->PERSON_1']);
-  // "Add anyway" adds it.
-  await page.press('#sel-popup-rp', 'Enter');
+  // The same by mouse: the popup is still there, ready for another replacement.
+  await page.click('#sel-popup-add');
+  await page.click('#same-rp-cancel');
+  await wait(page, 600);
+  assert.ok(!(await dialogOpen()) && await page.isVisible('#sel-popup'), 'popup survives a click on "Change replacement"');
+  assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'sel-popup-rp');
+  assert.strictEqual(await page.inputValue('#sel-popup-kw'), 'Bob');
+  assert.strictEqual(await page.textContent('#sel-popup-add'), 'Anonymize');
+  // "Add anyway" adds it, and the popup is gone for good.
+  await page.click('#sel-popup-add');
   await page.click('#same-rp-confirm');
-  await wait(page, 200);
-  assert.ok(!(await dialogOpen()) && await page.isHidden('#sel-popup'));
+  await wait(page, 600);
+  assert.ok(!(await dialogOpen()) && await page.isHidden('#sel-popup'), 'popup closed after "Add anyway"');
   assert.deepStrictEqual(await ruleList(page), ['Anna->PERSON_1', 'Bob->PERSON_1']);
   const out = await page.inputValue('#io-out');
   assert.strictEqual(out, 'PERSON_1, PERSON_1 and Cleo, order 4711 and 4712');
