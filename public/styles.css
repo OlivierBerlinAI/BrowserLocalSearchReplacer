@@ -351,9 +351,10 @@ body {
 .rules-table input[type="text"]:focus { border-color: var(--primary); outline: none; }
 .rules-table input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
 .rules-table tr.invalid input.kw { border-color: var(--danger); }
-.rules-table tr.warn input.kw, .rules-table tr.warn input.rp { border-color: #f59e0b; background: #fffbeb; }
+.rules-table tr.warn input.kw, .rules-table tr.warn input.rp,
+.rules-table tr.dup input.kw, .rules-table tr.dup input.rp { border-color: #f59e0b; background: #fffbeb; }
 .rules-table tr.derived input.kw { border-style: dashed; }
-.pill.warn { border-color: #f59e0b; background: #fffbeb; }
+.pill.warn, .pill.dup { border-color: #f59e0b; background: #fffbeb; }
 .pill.derived .pill-kw { outline: 1px dashed #b45309; outline-offset: -1px; }
 
 /* ---------- Wildcard mappings ---------- */

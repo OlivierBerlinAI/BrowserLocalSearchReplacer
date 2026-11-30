@@ -516,6 +516,73 @@ test('variations: the compact entry row rejects duplicates, when adding and when
   assert.deepStrictEqual(await ruleList(page), all.slice(0, -1).concat(['%DD%i->DD%i']));
 });
 
+test('variations: the table marks duplicate rows while they are edited in place', async (page) => {
+  await page.click('#btn-add-workspace');
+  await page.click('#view-table');
+  const rows = page.locator('#rules-body tr');
+  const dupRows = () => rows.evaluateAll((trs) => trs.map((t) => (t.classList.contains('dup') ? 'D' : '-')).join(''));
+  const SHAPE = 'A wildcard rule for this shape already exists. Only the first one is used.';
+  for (let i = 0; i < 4; i++) await page.click('#btn-add-rule');
+  assert.strictEqual(await dupRows(), '----', 'rows without a keyword are not duplicates of each other');
+
+  await rows.nth(0).locator('.kw').fill('Anna');
+  await rows.nth(0).locator('.rp').fill('PERSON_1');
+  await rows.nth(1).locator('.kw').fill('Ann');
+  assert.strictEqual(await dupRows(), '----');
+  await rows.nth(1).locator('.kw').fill('Anna'); // typed on to the same keyword
+  assert.strictEqual(await dupRows(), 'DD--', 'both rows of the pair are marked');
+  assert.ok((await rows.nth(1).locator('.kw').getAttribute('title')).startsWith('Duplicate:'));
+  await rows.nth(1).locator('.rp').fill('PERSON_2');
+  await rows.nth(1).locator('.rp').blur();
+  assert.strictEqual(await page.textContent('#toast'), '"Anna" is already a keyword. Only the first one is used.');
+
+  // Only the first of the pair is used.
+  await page.fill('#io-in', 'Anna 4711 BB12');
+  await wait(page, 200);
+  assert.strictEqual(await page.inputValue('#io-out'), 'PERSON_1 4711 BB12');
+  assert.deepStrictEqual(await rows.evaluateAll((trs) => trs.map((t) => t.querySelector('.hits').textContent)), ['1', '0', '0', '0']);
+
+  // Options make it a real variation; the same options make it a duplicate again.
+  await rows.nth(1).locator('.ww').check();
+  assert.strictEqual(await dupRows(), '----');
+  await rows.nth(0).locator('.ww').check();
+  assert.strictEqual(await dupRows(), 'DD--');
+  assert.strictEqual(await page.textContent('#toast'), '"Anna" is already a keyword. Only the first one is used.');
+  await rows.nth(0).locator('.ww').uncheck();
+  await rows.nth(1).locator('.kw').fill('ANNA');
+  assert.strictEqual(await dupRows(), '----');
+  await rows.nth(0).locator('.ci').check();
+  await rows.nth(1).locator('.ww').uncheck();
+  await rows.nth(1).locator('.ci').check(); // "Anna" and "ANNA", both ignoring case
+  assert.strictEqual(await dupRows(), 'DD--');
+  await rows.nth(1).locator('.ci').uncheck();
+  assert.strictEqual(await dupRows(), '----');
+
+  // Wildcard shapes: template, example -> template, and a changed row frees its twin.
+  await rows.nth(2).locator('.pt').check();
+  await rows.nth(2).locator('.kw').fill('BB%i');
+  await rows.nth(3).locator('.kw').fill('BB99');
+  await rows.nth(3).locator('.rp').fill('BB%i');
+  assert.strictEqual(await dupRows(), '----', 'wildcards still off: plain text "BB99"');
+  await rows.nth(3).locator('.pt').check();
+  assert.strictEqual(await dupRows(), '--DD');
+  assert.strictEqual(await page.textContent('#toast'), SHAPE);
+  await rows.nth(2).locator('.kw').fill('CC%i'); // editing the first row clears the mark on the other
+  assert.strictEqual(await dupRows(), '----');
+  await rows.nth(2).locator('.kw').fill('BB%i');
+  assert.strictEqual(await dupRows(), '--DD');
+
+  // The compact view shows the same marks; a reload keeps them; deleting one clears them.
+  await page.click('#view-compact');
+  assert.deepStrictEqual(await page.locator('#rules-pills .pill').evaluateAll((ps) => ps.map((p) => (p.classList.contains('dup') ? 'D' : '-')).join('')), '--DD');
+  await page.click('#view-table');
+  await page.reload();
+  await wait(page, 200);
+  assert.strictEqual(await dupRows(), '--DD');
+  await rows.nth(3).locator('.del').click();
+  assert.strictEqual(await dupRows(), '---');
+});
+
 test('variations: one keyword in several spellings and option combinations', async (page) => {
   await page.click('#btn-add-workspace');
   await page.click('#view-compact');

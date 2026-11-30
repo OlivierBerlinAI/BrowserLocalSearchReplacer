@@ -135,6 +135,10 @@ nginx pass upstream headers through by default; do not override them with
      (dashed keyword border, tooltip shows the effective pattern). If the
      example does not fit the replacement's shape, the rule is marked orange
      and matches only literally.
+   - *Duplicates* – two rules that match exactly the same (same keyword or
+     wildcard shape, same case and whole-word options) are refused by the
+     popup and the compact entry row. In the table, where fields are edited in
+     place, both rows are marked orange; only the first one is used.
    - *Text in seed* (`S`, wildcard rules only) – also feeds the fixed text of
      the pattern into the random seed, so `BB%i` and `CC%i` produce different
      digits for the same input. Off by default: the same value gets the same

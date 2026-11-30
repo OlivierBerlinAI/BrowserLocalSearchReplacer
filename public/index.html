@@ -219,7 +219,7 @@
           <tr><td><code>"price": %d</code></td><td><code>"amount": %d</code></td><td>The fixed text may differ: renames the key and randomizes the value. The n-th wildcard on the right receives the n-th matched value from the left.</td></tr>
         </tbody>
       </table>
-      <p>An orange rule means the keyword has no wildcards and does not fit the replacement's shape; it then matches only literally. A rule with wildcards on but none in either field behaves like a normal keyword.</p>
+      <p>An orange rule means the keyword has no wildcards and does not fit the replacement's shape; it then matches only literally. A rule is also marked orange when another rule matches exactly the same (same keyword or wildcard shape, same options): only the first of them is used. The popup and the compact entry row refuse such a duplicate; in the table, where fields are edited in place, it is marked. A rule with wildcards on but none in either field behaves like a normal keyword.</p>
 
       <h3>Per-rule options</h3>
       <table class="help-table">

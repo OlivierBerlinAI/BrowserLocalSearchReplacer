@@ -411,6 +411,7 @@ function renderRules() {
   $('#rules-count').textContent = `(${ws.rules.length})`;
   $('#rules-scroll').hidden = ws.rules.length === 0;
 
+  const dups = duplicateRuleIds(ws);
   for (const rule of ws.rules) {
     const tr = document.createElement('tr');
     tr.dataset.id = rule.id;
@@ -441,7 +442,7 @@ function renderRules() {
     tr.classList.toggle('invalid', rule.keyword.trim() === '');
     tr.classList.toggle('is-pattern', rule.pattern);
     tr.querySelector('.hits').textContent = hitsText(rule.id);
-    applyRuleStatus(rule, tr, kw, rp);
+    applyRuleStatus(rule, tr, kw, rp, dups);
 
     kw.addEventListener('keydown', overwriteKeydown);
     rp.addEventListener('keydown', overwriteKeydown);
@@ -449,25 +450,29 @@ function renderRules() {
       setKeyword(rule, kw.value);
       if (rp.value !== rule.replacement) rp.value = rule.replacement;
       tr.classList.toggle('invalid', kw.value.trim() === '');
-      applyRuleStatus(rule, tr, kw, rp);
+      refreshRuleStatus();
       saveState(); liveRun();
     });
-    rp.addEventListener('input', () => { rule.replacement = rp.value; applyRuleStatus(rule, tr, kw, rp); saveState(); liveRun(); });
-    ci.addEventListener('change', () => { rule.caseInsensitive = ci.checked; saveState(); liveRun(); });
-    ww.addEventListener('change', () => { rule.wholeWord = ww.checked; saveState(); liveRun(); });
+    rp.addEventListener('input', () => { rule.replacement = rp.value; refreshRuleStatus(); saveState(); liveRun(); });
+    // Fields are edited in place, so a duplicate cannot be refused while typing:
+    // the rows are marked instead, and leaving the field says why.
+    kw.addEventListener('change', () => notifyDuplicate(rule));
+    rp.addEventListener('change', () => notifyDuplicate(rule));
+    ci.addEventListener('change', () => { rule.caseInsensitive = ci.checked; refreshRuleStatus(); notifyDuplicate(rule); saveState(); liveRun(); });
+    ww.addEventListener('change', () => { rule.wholeWord = ww.checked; refreshRuleStatus(); notifyDuplicate(rule); saveState(); liveRun(); });
     pt.addEventListener('change', () => {
       setPattern(rule, pt.checked);
       rp.value = rule.replacement;
       sc.disabled = !rule.pattern;
       tr.classList.toggle('is-pattern', rule.pattern);
-      applyRuleStatus(rule, tr, kw, rp);
+      refreshRuleStatus(); notifyDuplicate(rule);
       saveState(); renderWildcardHint(); liveRun();
     });
     sc.addEventListener('change', () => { rule.seedIncludesText = sc.checked; saveState(); liveRun(); });
     tr.querySelector('.del').addEventListener('click', () => deleteRule(rule.id));
     // Enter in the replacement field adds a new row for quick data entry.
     rp.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); addRule(); }
+      if (e.key === 'Enter') { e.preventDefault(); notifyDuplicate(rule); addRule(); }
     });
     tbody.appendChild(tr);
   }
@@ -492,13 +497,34 @@ function setPattern(rule, on) {
 // Wildcard rules can be written "template -> template" or "example -> template"
 // (keyword holds a concrete value, only the replacement has wildcards). Show how
 // the rule is read, and warn when the two sides do not fit together.
-function applyRuleStatus(rule, container, kwEl, rpEl) {
+function applyRuleStatus(rule, container, kwEl, rpEl, dups) {
   const d = Replacer.describeRule(rule);
+  const dup = !!dups && dups.has(rule.id);
   container.classList.toggle('warn', !!d.warning);
   container.classList.toggle('derived', d.derived);
-  const note = d.warning ? d.warning : d.derived ? 'Keyword is read as an example. Matches as: ' + d.matches : '';
+  container.classList.toggle('dup', dup);
+  const note = d.warning ? d.warning : dup ? DUPLICATE_NOTE : d.derived ? 'Keyword is read as an example. Matches as: ' + d.matches : '';
   kwEl.title = note;
   rpEl.title = note;
+}
+
+// A change in one table row can make another row a duplicate (or free it), so
+// the status of all rows is refreshed together.
+function refreshRuleStatus() {
+  const ws = activeWorkspace();
+  if (!ws) return;
+  const dups = duplicateRuleIds(ws);
+  for (const tr of $('#rules-body').querySelectorAll('tr')) {
+    const rule = ws.rules.find((r) => r.id === tr.dataset.id);
+    if (rule) applyRuleStatus(rule, tr, tr.querySelector('.kw'), tr.querySelector('.rp'), dups);
+  }
+}
+
+function notifyDuplicate(rule) {
+  const ws = activeWorkspace();
+  if (!ws || rule.keyword.trim() === '') return;
+  const msg = duplicateMessage(ws, rule, rule);
+  if (msg) toast(msg + ' Only the first one is used.');
 }
 
 function hasPatternRules(ws) {
@@ -563,6 +589,7 @@ function renderPills() {
   box.innerHTML = '';
   if (!ws) return;
   if (editingRuleId && !ws.rules.some((r) => r.id === editingRuleId)) cancelEdit();
+  const pillDups = duplicateRuleIds(ws);
   for (const rule of ws.rules) {
     const pill = document.createElement('span');
     pill.className = 'pill';
@@ -576,6 +603,7 @@ function renderPills() {
     main.title = 'Click to edit';
     const status = Replacer.describeRule(rule);
     if (status.warning) { pill.classList.add('warn'); main.title = status.warning + ' Click to edit.'; }
+    else if (pillDups.has(rule.id)) { pill.classList.add('dup'); main.title = DUPLICATE_NOTE + ' Click to edit.'; }
     else if (status.derived) { pill.classList.add('derived'); main.title = 'Matches as: ' + status.matches + '. Click to edit.'; }
     const kw = document.createElement('span');
     kw.className = rule.keyword ? 'pill-kw' : 'pill-empty';
@@ -692,11 +720,25 @@ function ruleMatchKey(r) {
   return (r.caseInsensitive ? 'i' : '-') + (r.wholeWord ? 'w' : '-') + (r.caseInsensitive ? text.toLowerCase() : text);
 }
 
+const DUPLICATE_NOTE = 'Duplicate: another rule matches exactly the same. Only the first of them is used.';
+
+// Ids of all rules that have a twin (rows still without a keyword are left out).
+function duplicateRuleIds(ws) {
+  const first = new Map(); // match key -> id of the first rule with it
+  const ids = new Set();
+  for (const r of ws.rules) {
+    if (r.keyword.trim() === '') continue;
+    const key = ruleMatchKey(r);
+    if (first.has(key)) { ids.add(first.get(key)); ids.add(r.id); } else first.set(key, r.id);
+  }
+  return ids;
+}
+
 // An existing rule that already matches exactly what `values` would match.
 // Returns the toast text for it, or null. `except` is the rule being edited.
 function duplicateMessage(ws, values, except) {
   const key = ruleMatchKey(values);
-  if (!ws.rules.some((r) => r !== except && ruleMatchKey(r) === key)) return null;
+  if (!ws.rules.some((r) => r !== except && r.keyword.trim() !== '' && ruleMatchKey(r) === key)) return null;
   return Replacer.describeRule(values).matches !== null ? 'A wildcard rule for this shape already exists.' : `"${values.keyword}" is already a keyword.`;
 }
 
