@@ -1196,9 +1196,14 @@ function submitSelPopup() {
     finishSelPopup('Keyword updated.');
     return;
   }
-  const pattern = selPopup.pattern;
+  // A fixed replacement typed over the suggested template leaves no wildcard in
+  // either field: that is a plain keyword, whatever the wildcard button says.
+  const hasWildcard = (t) => Replacer.parseTemplate(t).some((seg) => seg.type === 'ph');
+  const pattern = selPopup.pattern && (hasWildcard(keyword) || hasWildcard(replacement));
+  // Same shape = same effective keyword template; rules without one (null) never collide here.
+  const shape = pattern ? Replacer.describeRule({ keyword, replacement, pattern }).matches : null;
   const duplicate = ws.rules.find((r) => r.keyword === keyword && (!pattern || (r.pattern && r.replacement === replacement)))
-    || (pattern && ws.rules.find((r) => r.pattern && Replacer.describeRule(r).matches === Replacer.describeRule({ keyword, replacement, pattern }).matches));
+    || (shape !== null && ws.rules.find((r) => r.pattern && Replacer.describeRule(r).matches === shape));
   if (duplicate) {
     toast(pattern ? 'A wildcard rule for this shape already exists.' : `"${keyword}" is already a keyword.`);
     selPopup.hide();

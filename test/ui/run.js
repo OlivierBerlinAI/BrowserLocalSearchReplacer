@@ -285,6 +285,23 @@ test('selection popup keeps dotted names literal, so each gets its own rule', as
   assert.strictEqual(await page.inputValue('#io-out'), 'Ask ANON_1 or ANON_2, not some.thing else.');
 });
 
+test('selection popup: a fixed replacement typed over the wildcard suggestion makes a plain keyword', async (page) => {
+  await page.click('#btn-add-workspace');
+  await page.fill('#io-in', 'hosts 192.168.178.42 and 10.0.0.7, mail a@open.ai and b@anth.ropic');
+  const cases = [['192.168.178.42', 'HOST_A'], ['10.0.0.7', 'HOST_B'], ['a@open.ai', 'MAIL_A'], ['b@anth.ropic', 'MAIL_B']];
+  for (const [needle, repl] of cases) {
+    await selectInInput(page, needle);
+    assert.strictEqual(await page.textContent('#sel-popup-add'), 'Anonymize', needle);
+    assert.ok((await page.inputValue('#sel-popup-rp')).includes('%'), 'wildcard suggested for ' + needle);
+    await page.fill('#sel-popup-rp', repl); // overwrite the suggestion, wildcard button left on
+    await page.press('#sel-popup-rp', 'Enter');
+    await wait(page, 150);
+  }
+  const rules = await page.evaluate(() => activeWorkspace().rules.map((r) => (r.pattern ? '%' : '') + r.keyword + '->' + r.replacement));
+  assert.deepStrictEqual(rules, cases.map(([k, v]) => k + '->' + v));
+  assert.strictEqual(await page.inputValue('#io-out'), 'hosts HOST_A and HOST_B, mail MAIL_A and MAIL_B');
+});
+
 test('selection popup adds plain keywords and suggested wildcard rules', async (page) => {
   await page.click('#btn-add-workspace');
   await page.fill('#io-in', 'Order 4711 for Anna Berger: price 21.0, sku BB12345678, ip 192.168.178.42');
