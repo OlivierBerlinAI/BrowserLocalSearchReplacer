@@ -268,6 +268,23 @@ test('collapsed sections hide their actions and rotate the chevron', async (page
 });
 
 // ---------- Selection popup ----------
+test('selection popup keeps dotted names literal, so each gets its own rule', async (page) => {
+  await page.click('#btn-add-workspace');
+  await page.fill('#io-in', 'Ask open.ai or anth.ropic, not some.thing else.');
+  for (const [needle, repl] of [['open.ai', 'ANON_1'], ['anth.ropic', 'ANON_2']]) {
+    await selectInInput(page, needle);
+    assert.strictEqual(await page.inputValue('#sel-popup-kw'), needle);
+    assert.strictEqual(await page.inputValue('#sel-popup-rp'), repl, needle);
+    assert.ok(await page.isHidden('#sel-popup-pt'), 'no wildcard suggestion for ' + needle);
+    assert.strictEqual(await page.textContent('#sel-popup-add'), 'Anonymize');
+    await page.click('#sel-popup-add');
+    await wait(page, 150);
+  }
+  const rules = await page.evaluate(() => activeWorkspace().rules.map((r) => (r.pattern ? '%' : '') + r.keyword + '->' + r.replacement));
+  assert.deepStrictEqual(rules, ['open.ai->ANON_1', 'anth.ropic->ANON_2']);
+  assert.strictEqual(await page.inputValue('#io-out'), 'Ask ANON_1 or ANON_2, not some.thing else.');
+});
+
 test('selection popup adds plain keywords and suggested wildcard rules', async (page) => {
   await page.click('#btn-add-workspace');
   await page.fill('#io-in', 'Order 4711 for Anna Berger: price 21.0, sku BB12345678, ip 192.168.178.42');

@@ -145,8 +145,8 @@ nginx pass upstream headers through by default; do not override them with
    **Quick add from the text:** select a word or phrase in the *Original*
    box and a small popup appears under the selection with the selected text,
    a suggested replacement and an *Anonymize* button; Enter adds the rule,
-   Esc closes the popup. Words and names get a plain replacement (`ANON_1`,
-   `ANON_2`, …). Values with a recognizable shape get a wildcard suggestion
+   Esc closes the popup. Words, names and letters-only names with separators
+   (`open.ai`, `foo-bar`) get a plain replacement (`ANON_1`, `ANON_2`, …). Values with a recognizable shape get a wildcard suggestion
    (`21.0` → `%d`, `4711` → `%i`, `BB12345678` → `BB%i`, `192.168.1.7` →
    `%i.%i.%i.%i`, `3fa9c0de` → `%x`, `anna@example.com` → `%s@%s.%s`), added
    as an example → template rule; the wildcard button in the popup switches

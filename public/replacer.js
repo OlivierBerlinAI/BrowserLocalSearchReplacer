@@ -252,7 +252,7 @@
   // Guess a wildcard template for a selected value, e.g. "21.0" -> "%d",
   // "BB12345678" -> "BB%i", "192.168.1.7" -> "%i.%i.%i.%i", "3fa9c0de" -> "%x",
   // "anna.berger@example.com" -> "%s.%s@%s.%s". Returns null when a literal
-  // keyword is the better choice (plain words, names).
+  // keyword is the better choice (plain words, names, domains like "open.ai").
   function suggestTemplate(text) {
     const s = typeof text === 'string' ? text.trim() : '';
     if (!s || /[\n%]/.test(s)) return null;
@@ -263,9 +263,10 @@
     if (/^[0-9a-fA-F]+$/.test(s) && s.length >= 4 && (s.match(/[0-9]+|[a-fA-F]+/g) || []).length >= 3) return '%x';
     const runs = s.match(/[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu) || [];
     const hasDigits = /[0-9]/.test(s);
-    const hasSeparators = runs.some((r) => !/^[\p{L}\p{N}]+$/u.test(r));
-    if (!hasDigits && !hasSeparators) return null; // a single word: keep it literal
-    if (!hasDigits && !/[@./_\-:]/.test(s)) return null; // "Anna Berger": names stay literal
+    // Letters only ("Anna", "Anna Berger", "open.ai", "foo-bar"): keep it literal. A
+    // template like "%s.%s" would match every dotted pair of words, so a second
+    // domain could never get a rule of its own. Only e-mail addresses are distinct enough.
+    if (!hasDigits && !s.includes('@')) return null;
     let out = '';
     for (const r of runs) {
       let m;

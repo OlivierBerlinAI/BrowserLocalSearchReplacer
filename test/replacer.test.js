@@ -235,6 +235,8 @@ t('suggestTemplate guesses the shape of a selection', () => {
     'anna.berger@example.com': '%s.%s@%s.%s', 'support@acme.de': '%s@%s.%s',
     'order-2026-09-15': 'order-%i-%i-%i', '10:12:01': '%i:%i:%i',
     'Anna': null, 'Anna Berger': null, 'Acme GmbH & Co': null, 'abcd': null, '': null, '100%': null,
+    // Letters with separators stay literal: "%s.%s" would swallow every other dotted name.
+    'open.ai': null, 'anth.ropic': null, 'www.example.com': null, 'foo-bar': null, 'snake_case': null, 'a/b': null,
   };
   for (const [input, expected] of Object.entries(cases)) {
     assert.strictEqual(R.suggestTemplate(input), expected, input);
