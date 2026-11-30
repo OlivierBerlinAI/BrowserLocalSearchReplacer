@@ -302,6 +302,193 @@ test('selection popup: a fixed replacement typed over the wildcard suggestion ma
   assert.strictEqual(await page.inputValue('#io-out'), 'hosts HOST_A and HOST_B, mail MAIL_A and MAIL_B');
 });
 
+// ---------- The same rule in several variations ----------
+const ruleList = (page) => page.evaluate(() => activeWorkspace().rules.map((r) => (r.pattern ? '%' : '') + r.keyword + '->' + r.replacement));
+
+async function assertRoundTrip(page, input, out) {
+  await page.click('#mode-deanon');
+  await page.fill('#io-in', out);
+  await wait(page, 200);
+  assert.strictEqual(await page.inputValue('#io-out'), input, 'de-anonymize restores the original');
+  await page.click('#mode-anon');
+}
+
+test('variations: one wildcard shape covers further values, another prefix gets its own rule', async (page) => {
+  await page.click('#btn-add-workspace');
+  const input = 'sku BB12345678, sku CC12345678, sku BB00001111, ip 192.168.178.42, ip 10.0.0.7';
+  await page.fill('#io-in', input);
+
+  await selectInInput(page, 'BB12345678');
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), 'BB%i');
+  await page.click('#sel-popup-add');
+  await wait(page, 150);
+
+  // Same digits, other prefix: not covered by BB%i, so it is a new rule.
+  await selectInInput(page, 'CC12345678');
+  assert.strictEqual(await page.textContent('#sel-popup-add'), 'Anonymize');
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), 'CC%i');
+  await page.click('#sel-popup-add');
+  await wait(page, 150);
+
+  // Another value of the BB shape is already matched: the popup edits the existing rule.
+  await selectInInput(page, 'BB00001111');
+  assert.strictEqual(await page.textContent('#sel-popup-add'), 'Save');
+  assert.strictEqual(await page.inputValue('#sel-popup-kw'), 'BB12345678');
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), 'BB%i');
+  await page.keyboard.press('Escape');
+
+  await selectInInput(page, '192.168.178.42');
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), '%i.%i.%i.%i');
+  await page.click('#sel-popup-add');
+  await wait(page, 150);
+  await selectInInput(page, '10.0.0.7');
+  assert.strictEqual(await page.textContent('#sel-popup-add'), 'Save', 'second IP belongs to the first IP rule');
+  assert.strictEqual(await page.inputValue('#sel-popup-kw'), '192.168.178.42');
+  await page.keyboard.press('Escape');
+
+  assert.deepStrictEqual(await ruleList(page), ['%BB12345678->BB%i', '%CC12345678->CC%i', '%192.168.178.42->%i.%i.%i.%i']);
+  const out = await page.inputValue('#io-out');
+  const m = /^sku BB(\d{8}), sku CC(\d{8}), sku BB(\d{8}), ip (\d{3}\.\d{3}\.\d{3}\.\d{2}), ip (\d{2}\.\d\.\d\.\d)$/.exec(out);
+  assert.ok(m, out);
+  assert.strictEqual(m[1], m[2], 'same digits get the same random digits under both prefixes');
+  assert.ok(m[1] !== '12345678' && m[3] !== '00001111' && m[3] !== m[1] && m[4] !== '192.168.178.42' && m[5] !== '10.0.0.7', out);
+  assert.strictEqual(await page.textContent('#io-count'), '5 replacements');
+  await assertRoundTrip(page, input, out);
+});
+
+test('variations: the same keyword or the same wildcard shape cannot be added twice', async (page) => {
+  await page.click('#btn-add-workspace');
+  await page.fill('#io-in', 'Anna and Bob, order 4711, sku BB12345678');
+  await selectInInput(page, 'Anna');
+  await page.click('#sel-popup-add');
+  await wait(page, 150);
+  await selectInInput(page, 'BB12345678');
+  await page.click('#sel-popup-add');
+  await wait(page, 150);
+  const before = ['Anna->ANON_1', '%BB12345678->BB%i'];
+  assert.deepStrictEqual(await ruleList(page), before);
+
+  // [selection, keyword typed into the popup, replacement, expected toast]
+  const rejected = [
+    ['Bob', 'Anna', 'ANON_9', '"Anna" is already a keyword.'],
+    ['4711', 'BB%i', 'XX%i', 'A wildcard rule for this shape already exists.'], // same template, other replacement
+    ['4711', 'BB99', 'BB%i', 'A wildcard rule for this shape already exists.'], // example -> template of the same shape
+    ['4711', 'BB12345678', 'BB%i', 'A wildcard rule for this shape already exists.'], // identical rule
+  ];
+  for (const [needle, kw, rp, msg] of rejected) {
+    await selectInInput(page, needle);
+    assert.strictEqual(await page.textContent('#sel-popup-add'), 'Anonymize', needle);
+    await page.fill('#sel-popup-kw', kw);
+    await page.fill('#sel-popup-rp', rp);
+    await page.press('#sel-popup-rp', 'Enter');
+    assert.strictEqual(await page.textContent('#toast'), msg, kw + ' -> ' + rp);
+    assert.ok(await page.isHidden('#sel-popup'));
+    assert.deepStrictEqual(await ruleList(page), before, kw + ' -> ' + rp);
+  }
+
+  // Variations that are not duplicates: another prefix, another shape, and a fixed
+  // replacement for a value of an existing shape (a plain keyword, it wins over BB%i).
+  const accepted = [['4711', 'XX%i', 'XX%i'], ['4711', '4711', '%i'], ['Bob', 'BB00000001', 'SKU_ONE']];
+  for (const [needle, kw, rp] of accepted) {
+    await selectInInput(page, needle);
+    await page.fill('#sel-popup-kw', kw);
+    await page.fill('#sel-popup-rp', rp);
+    await page.press('#sel-popup-rp', 'Enter');
+    await wait(page, 150);
+  }
+  assert.deepStrictEqual(await ruleList(page), before.concat(['%XX%i->XX%i', '%4711->%i', 'BB00000001->SKU_ONE']));
+  await page.fill('#io-in', 'BB00000001 BB00000002 XX5 77');
+  await wait(page, 200);
+  assert.ok(/^SKU_ONE BB\d{8} XX\d \d\d$/.test(await page.inputValue('#io-out')), await page.inputValue('#io-out'));
+});
+
+test('variations: one value as plain keyword, its siblings through a wildcard rule', async (page) => {
+  await page.click('#btn-add-workspace');
+  const input = 'order 4711, order 4712, order 4711, order 99';
+  await page.fill('#io-in', input);
+
+  await selectInInput(page, '4711');
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), '%i');
+  await page.click('#sel-popup-pt'); // plain keyword instead of the suggested wildcard
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), 'ANON_1');
+  await page.click('#sel-popup-add');
+  await wait(page, 150);
+
+  // 4712 is not matched by the plain keyword, so the wildcard is still on offer.
+  await selectInInput(page, '4712');
+  assert.strictEqual(await page.textContent('#sel-popup-add'), 'Anonymize');
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), '%i');
+  await page.click('#sel-popup-add');
+  await wait(page, 150);
+
+  assert.deepStrictEqual(await ruleList(page), ['4711->ANON_1', '%4712->%i']);
+  const out = await page.inputValue('#io-out');
+  const m = /^order ANON_1, order (\d{4}), order ANON_1, order (\d\d)$/.exec(out);
+  assert.ok(m && m[1] !== '4712' && m[2] !== '99', out);
+  assert.strictEqual(await page.textContent('#io-count'), '4 replacements');
+
+  // Each match leads back to the rule that made it.
+  await clickInInput(page, '4711');
+  assert.strictEqual(await page.inputValue('#sel-popup-kw'), '4711');
+  assert.strictEqual(await page.inputValue('#sel-popup-rp'), 'ANON_1');
+  assert.ok(!(await page.evaluate(() => document.getElementById('sel-popup-pt').classList.contains('on'))));
+  await page.keyboard.press('Escape');
+  for (const needle of ['4712', '99']) {
+    await clickInInput(page, needle);
+    assert.strictEqual(await page.inputValue('#sel-popup-kw'), '4712', needle);
+    assert.strictEqual(await page.inputValue('#sel-popup-rp'), '%i', needle);
+    assert.ok(await page.evaluate(() => document.getElementById('sel-popup-pt').classList.contains('on')), needle);
+    await page.keyboard.press('Escape');
+  }
+  await assertRoundTrip(page, input, out);
+
+  // Removing the plain keyword hands 4711 over to the wildcard rule.
+  await clickInInput(page, '4711');
+  await page.click('#sel-popup-del');
+  await wait(page, 200);
+  assert.deepStrictEqual(await ruleList(page), ['%4712->%i']);
+  assert.ok(/^order (\d{4}), order \d{4}, order \1, order \d\d$/.test(await page.inputValue('#io-out')), await page.inputValue('#io-out'));
+});
+
+test('variations: one keyword in several spellings and option combinations', async (page) => {
+  await page.click('#btn-add-workspace');
+  await page.click('#view-compact');
+  const add = async (kw, rp, opts = {}) => {
+    await page.fill('#ce-kw', kw);
+    await page.fill('#ce-rp', rp);
+    for (const id of ['ce-ci', 'ce-ww', 'ce-pt', 'ce-sc']) await page.setChecked('#' + id, !!opts[id]);
+    await page.press('#ce-kw', 'Enter');
+  };
+  await add('acme', 'CO_LOWER');
+  await add('ACME', 'CO_UPPER');
+  await add('Acme', 'CO_ANY', { 'ce-ci': true }); // every other spelling
+  await add('Ann', 'ANN_WORD', { 'ce-ww': true });
+  await add('Ann', 'ANN_PART'); // same keyword again, without whole word
+  await add('Ann %s', 'Ann %s', { 'ce-pt': true }); // and as a wildcard rule: literals win
+  assert.deepStrictEqual(await ruleList(page), ['acme->CO_LOWER', 'ACME->CO_UPPER', 'Acme->CO_ANY', 'Ann->ANN_WORD', 'Ann->ANN_PART', '%Ann %s->Ann %s']);
+
+  const input = 'acme ACME Acme aCmE | Ann Anna Ann Berger';
+  await page.fill('#io-in', input);
+  await wait(page, 200);
+  const out = await page.inputValue('#io-out');
+  assert.strictEqual(out, 'CO_LOWER CO_UPPER CO_ANY CO_ANY | ANN_WORD ANN_PARTa ANN_WORD Berger');
+  assert.strictEqual(await page.textContent('#io-count'), '7 replacements');
+
+  // Backwards, the catch-all spelling comes out as written in the rule.
+  await page.click('#mode-deanon');
+  await page.fill('#io-in', out);
+  await wait(page, 200);
+  assert.strictEqual(await page.inputValue('#io-out'), 'acme ACME Acme Acme | Ann Anna Ann Berger');
+  await page.click('#mode-anon');
+
+  // The variations survive a reload unchanged.
+  await wait(page, 1800);
+  await page.reload();
+  await wait(page, 200);
+  assert.deepStrictEqual(await page.evaluate(() => activeWorkspace().rules.map((r) => r.keyword + ':' + [r.caseInsensitive, r.wholeWord, r.pattern].map(Number).join(''))),
+    ['acme:000', 'ACME:000', 'Acme:100', 'Ann:010', 'Ann:000', 'Ann %s:001']);
+});
+
 test('selection popup adds plain keywords and suggested wildcard rules', async (page) => {
   await page.click('#btn-add-workspace');
   await page.fill('#io-in', 'Order 4711 for Anna Berger: price 21.0, sku BB12345678, ip 192.168.178.42');
